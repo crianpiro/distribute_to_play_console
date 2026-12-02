@@ -142,60 +142,56 @@ Two things the API cannot do for you:
 ## Using it from flutter_release_pipeline
 
 [`flutter_release_pipeline`](https://github.com/crianpiro/flutter_release_pipeline)
-ships Android builds to Firebase with `distribute-android`. Play can be wired
-in the same way, as a third distribution job that follows the same
-conventions:
+uses this action from `@v3` on. Each distribution keyword in the release
+commit names its store:
 
-- **The artifact is an AAB.** Play has accepted only App Bundles for new apps
-  since August 2021. The Android build job adds
-  `flutter build appbundle --release ${FLAVOR:+--flavor "$FLAVOR"} --target "$TARGET"`
-  next to the APK, which lands in
-  `build/app/outputs/bundle/${FLAVOR:+${FLAVOR}}Release/app-${FLAVOR:+$FLAVOR-}release.aab`.
-  It uploads it as `<artifact-name>-<version>+<build>.aab`, alongside the APK.
-- **The version code is the build number.** The pipeline bumps `+N` in
+```
+build-version distribute-play                        ship the App Bundle to Google Play
+build-version distribute-firebase-apk                ship the APK to Firebase App Distribution
+build-version distribute-testflight                  ship the IPA to App Store Connect (TestFlight)
+build-version distribute-testflight distribute-play  any combination works
+track: beta                                          Google Play track for this release (optional)
+```
+
+The keywords before v3, `distribute-ios` and `distribute-android`, now fail
+the run with a message naming the new keyword.
+
+What the pipeline does with `distribute-play`:
+
+- **Builds an AAB next to the APK.** Play has accepted only App Bundles for
+  new apps since August 2021, so the Android build job adds
+  `flutter build appbundle` when Play is asked for. The bundle is attached to
+  the GitHub release as `<artifact-name>-<version>+<build>.aab`.
+- **Uploads the R8 mapping** with the bundle when the app is shrunk, so crash
+  reports in Play are readable.
+- **Picks the track** from a `track: <name>` line in the commit, falling back
+  to the caller's `default-play-track` input (`internal` by default). The
+  caller's `play-release-status` input (`completed` or `draft`) sets the
+  status; use `draft` until the app's first release has been rolled out from
+  the Play Console.
+- **Uses the build number as the version code.** The pipeline bumps `+N` in
   `pubspec.yaml` on every release, and Play, like App Store Connect, refuses a
   version code it has seen before. The two rules agree, so nothing more is
   needed.
-- **Flavors need nothing extra.** The package name comes from the bundle, so a
-  flavored caller passes the service account like any other secret, with the
-  usual suffix fallback:
-  `PLAY_SERVICE_ACCOUNT: ${{ secrets[format('PLAY_SERVICE_ACCOUNT_{0}', needs.flavor.outputs.suffix)] || secrets.PLAY_SERVICE_ACCOUNT }}`.
-- **Release notes pass through unchanged.** They are the `release_notes`
-  output the other distributions use, and are shortened to Play's limit if
-  needed.
+- **Passes the release notes unchanged.** They are the same notes the other
+  distributions get, shortened to Play's limit if needed, and the release is
+  named after the release tag.
 
-The distribution job, written like the Firebase one:
+The caller passes one secret more:
 
 ```yaml
-  distribute_artifact_to_play_console:
-    name: Distribute Android to Google Play
-    needs: [resolve, build_android_artifact]
-    if: ${{ needs.resolve.outputs.distribute_play == 'true' }}
-    runs-on: ${{ (startsWith(inputs.linux-runner, '{') || startsWith(inputs.linux-runner, '[')) && fromJSON(inputs.linux-runner) || inputs.linux-runner }}
-    env:
-      ANDROID_BUNDLE_NAME: ${{ needs.resolve.outputs.android_bundle_name }}
-    steps:
-      - name: Download Android bundle
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ env.ANDROID_BUNDLE_NAME }}
-          path: ./artifacts/
-
-      - name: Distribute Android bundle to Google Play
-        uses: crianpiro/distribute_to_play_console@v1
-        with:
-          artifact: ./artifacts/${{ env.ANDROID_BUNDLE_NAME }}
-          credentials: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
-          track: ${{ needs.resolve.outputs.play_track }}
-          release-name: ${{ needs.resolve.outputs.tag }}
-          release-notes: ${{ needs.resolve.outputs.release_notes }}
+    secrets:
+      PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
 ```
 
-On the pipeline side, the change is: a `distribute-play` keyword (with an
-optional `track: <name>` line, defaulting to `internal`) read in `resolve`, the
-`distribute_play`, `play_track` and `android_bundle_name` outputs, a
-`PLAY_SERVICE_ACCOUNT` secret, and this job added to the release job's `needs`
-and to its "at least one distribution landed" rule.
+**Flavors need nothing extra.** The package name comes from the bundle, so a
+flavored caller passes the service account like any other secret, with the
+usual suffix fallback:
+`PLAY_SERVICE_ACCOUNT: ${{ secrets[format('PLAY_SERVICE_ACCOUNT_{0}', needs.flavor.outputs.suffix)] || secrets.PLAY_SERVICE_ACCOUNT }}`.
+
+See the pipeline's
+[Google Play section](https://github.com/crianpiro/flutter_release_pipeline#google-play)
+for the rest.
 
 ## License
 
