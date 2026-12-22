@@ -1,5 +1,5 @@
 name: Distribute to Google Play Console
-description: Upload an Android App Bundle (.aab) or APK to a Google Play Console track, with release notes, staged rollout and mapping files.
+description: Upload an Android App Bundle (.aab) or APK to a Google Play Console track, with release notes and staged rollouts.
 author: Cristian Andres Picon Rodriguez
 
 branding:
